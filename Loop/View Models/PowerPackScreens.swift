@@ -808,7 +808,7 @@ struct FoodFinderEntrySection: View {
         }
         // Text wraps inside the screen width instead of stretching the scroll view.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(16)
         .background(CardBackground())
         .padding(.horizontal)
         .fullScreenCover(isPresented: $showCamera) {
@@ -898,40 +898,66 @@ struct FoodFinderEntrySection: View {
         }
     }
 
+    /// The outcome of the last analysis. Every line wraps inside the card, and the follow-up actions are full-width
+    /// buttons under the text, so a long sentence never pushes a button off the side of the screen.
     private func resultSummary(_ result: FoodAnalysisResult) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(result.mealTitle).font(.subheadline.weight(.semibold))
-            Text(NSLocalizedString("The carb entry screen was pre-filled. Check every value before you continue.", comment: ""))
-                .font(.footnote)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "checkmark.circle.fill").foregroundColor(.green).font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result.mealTitle).font(.subheadline.weight(.semibold))
+                    Text(NSLocalizedString("The carb entry screen was pre-filled. Check every value before you continue.", comment: ""))
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+
             if coordinator.keptTypedCarbs {
-                Text(NSLocalizedString("The carbs you typed were kept as the total for the meal. The new dish was added to the list, not to the carbs.", comment: ""))
-                    .font(.footnote.weight(.semibold))
+                summaryNote(NSLocalizedString("The carbs you typed were kept as the total for the meal. The new dish was added to the list, not to the carbs.", comment: ""), color: .primary, bold: true)
             }
             if let headline = FoodFinderCaution.headline(for: result) {
-                Text(headline).font(.footnote.weight(.semibold)).foregroundColor(.orange)
+                summaryNote(headline, color: .orange, bold: true)
             }
             ForEach(FoodFinderWarningText.lines(for: result), id: \.self) { line in
-                Text(line).font(.footnote).foregroundColor(.orange)
+                summaryNote(line, color: .orange, bold: false)
             }
+
             if coordinator.phase == .idle {
                 if coordinator.addsToMeal {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(String(format: NSLocalizedString("Adding a dish (%d photos left for this meal): choose Photo, Library, Describe or Barcode above.", comment: ""), coordinator.photosRemaining))
                             .font(.footnote.weight(.semibold))
-                        Spacer()
-                        Button(NSLocalizedString("Cancel", comment: "")) { coordinator.cancelAddingDish() }
-                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(role: .cancel) { coordinator.cancelAddingDish() } label: {
+                            Text(NSLocalizedString("Cancel", comment: "")).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
                     }
                 } else {
                     Button {
                         coordinator.beginAddingDish()
                     } label: {
-                        Label(NSLocalizedString("Add another dish to this meal", comment: ""), systemImage: "plus.circle")
+                        Label(NSLocalizedString("Add another dish to this meal", comment: ""), systemImage: "plus.circle.fill")
+                            .frame(maxWidth: .infinity)
                     }
-                    .font(.footnote)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
                 }
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.tertiarySystemFill)))
+    }
+
+    private func summaryNote(_ text: String, color: Color, bold: Bool) -> some View {
+        Text(text)
+            .font(bold ? .footnote.weight(.semibold) : .footnote)
+            .foregroundColor(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var descriptionSheet: some View {
