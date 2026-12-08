@@ -594,7 +594,30 @@ extension LoopDataManager {
 
     @discardableResult
     func deleteCarbEntry(_ oldEntry: StoredCarbEntry) async throws -> Bool {
-        try await carbStore.deleteCarbEntry(oldEntry)
+        let deleted = try await carbStore.deleteCarbEntry(oldEntry)
+        // Removes the Health samples FoodFinder wrote for this meal, and its delayed fat/protein entry.
+        PowerPackBridge.carbEntryDeleted(oldEntry)
+        await deleteLinkedFPUEntry(of: oldEntry)
+        return deleted
+    }
+
+    /// The delayed fat/protein entry is part of its meal: when the meal is deleted, so is the entry.
+    private func deleteLinkedFPUEntry(of mealEntry: StoredCarbEntry) async {
+        guard let fpuSyncIdentifier = PowerPackBridge.linkedFPUSyncIdentifier(for: mealEntry) else { return }
+        do {
+            // BolusPro starts the entry one hour after the meal; the window is generous.
+            let entries = try await carbStore.getCarbEntries(start: mealEntry.startDate, end: mealEntry.startDate.addingTimeInterval(.hours(12)))
+            guard let fpuEntry = entries.first(where: { $0.syncIdentifier == fpuSyncIdentifier }) else {
+                // Already gone: nothing left to delete, so the link is stale.
+                PowerPackBridge.forgetFPULink(for: mealEntry)
+                return
+            }
+            _ = try await carbStore.deleteCarbEntry(fpuEntry)
+            PowerPackBridge.forgetFPULink(for: mealEntry)
+        } catch {
+            // On an error the link is kept so nothing is lost silently.
+            logger.error("Could not delete the linked fat/protein entry: %{public}@", String(describing: error))
+        }
     }
 
     /// Logs a new external bolus insulin dose in the DoseStore and HealthKit

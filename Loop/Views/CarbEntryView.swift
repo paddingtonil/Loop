@@ -9,6 +9,7 @@
 import SwiftUI
 import LoopKit
 import LoopKitUI
+import BolusPro
 
 struct CarbEntryView: View, HorizontalSizeClassOverride {
     @EnvironmentObject private var displayGlucosePreference: DisplayGlucosePreference
@@ -22,7 +23,13 @@ struct CarbEntryView: View, HorizontalSizeClassOverride {
     @State private var showHowAbsorptionTimeWorks = false
     @State private var showAddFavoriteFood = false
     @State private var showFavoriteFoodInsights = false
-    
+    @State private var bolusProRefresh = 0
+
+    private var bolusProCard: BolusProSplitCardModel? {
+        _ = bolusProRefresh   // read so a change in the BolusPro fields re-evaluates the card
+        return viewModel.bolusProCard
+    }
+
     private let isNewEntry: Bool
 
     init(viewModel: CarbEntryViewModel) {
@@ -75,6 +82,11 @@ struct CarbEntryView: View, HorizontalSizeClassOverride {
                }
                 
                 warningsCard
+
+                if isNewEntry && PowerPackFlags.isActive(.foodFinder) {
+                    FoodFinderEntrySection(viewModel: viewModel)
+                        .padding(.top, 8)
+                }
 
                 mainCard
                     .padding(.top, 8)
@@ -147,6 +159,15 @@ struct CarbEntryView: View, HorizontalSizeClassOverride {
             
             AbsorptionTimePickerRow(absorptionTime: $viewModel.absorptionTime, isFocused: absorptionTimeFocused, validDurationRange: viewModel.absorptionRimesRange, showHowAbsorptionTimeWorks: $showHowAbsorptionTimeWorks)
                 .padding(.bottom, 2)
+
+            if viewModel.originalCarbEntry == nil && PowerPackFlags.isActive(.bolusPro) {
+                CardSectionDivider()
+
+                BolusProSection(state: viewModel.bolusPro, card: bolusProCard)
+                    .padding(.bottom, 2)
+                    // The fat and protein fields live in `bolusPro`, which this view does not observe itself.
+                    .onReceive(viewModel.bolusPro.objectWillChange) { _ in bolusProRefresh += 1 }
+            }
         }
         .padding(.vertical, 12)
         .padding(.horizontal)

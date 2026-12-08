@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import BolusPro
 import Intents
 import LoopCore
 import LoopKit
@@ -173,7 +174,20 @@ final class CarbAbsorptionViewController: LoopChartsTableViewController, Identif
 
         if shouldUpdateCarbs {
             do {
-                self.carbTotal = try await carbStore.getTotalCarbs(since: midnight)
+                // The daily total leaves out the delayed fat/protein (FPU) entries; they still count in the prediction.
+                let entries = try await carbStore.getCarbEntries(start: midnight)
+                let records = entries.map { entry in
+                    BolusProCarbRecord(
+                        grams: entry.quantity.doubleValue(for: .gram),
+                        startDate: entry.startDate,
+                        absorptionTime: entry.absorptionTime ?? 0,
+                        foodType: entry.foodType
+                    )
+                }
+                self.carbTotal = CarbValue(
+                    startDate: entries.map { $0.startDate }.min() ?? midnight,
+                    value: BolusProDailyTotal.grams(of: records, since: midnight)
+                )
             } catch {
                 log.error("CarbStore failed to get total carbs: %{public}@", String(describing: error))
                 retryContext.update(with: .carbs)
