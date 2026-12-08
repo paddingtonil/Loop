@@ -17,6 +17,7 @@ import LoopKitUI
 import LoopUI
 import SwiftUI
 import SwiftCharts
+import BolusPro
 
 @MainActor
 protocol BolusEntryViewModelDelegate: AnyObject {
@@ -107,6 +108,11 @@ final class BolusEntryViewModel: ObservableObject {
     var maximumBolus: LoopQuantity?
 
     let carbEntryChange: CarbEntryChange?
+
+    // BolusPro: delayed fat/protein carb entry. FoodFinder: the analysed meal whose calories and nutrients go to
+    // Apple Health. Both are saved only after the primary carb entry was saved by the user's confirmation.
+    var bolusProSecondaryEntry: NewCarbEntry?
+    var foodFinderMeal: PowerPackBridge.FoodFinderMeal?
     let selectedCarbAbsorptionTimeEmoji: String?
 
     @Published var recommendedBolus: LoopQuantity?
@@ -389,6 +395,18 @@ final class BolusEntryViewModel: ObservableObject {
             if let storedCarbEntry = await saveCarbEntry(carbEntryChange) {
                 self.dosingDecision.carbEntry = storedCarbEntry
                 self.analyticsServicesManager?.didAddCarbs(source: "Phone", isFavoriteFood: storedCarbEntry.favoriteFoodID != nil)
+
+                if let fpuEntry = bolusProSecondaryEntry {
+                    if let storedFPUEntry = await saveCarbEntry(.add(fpuEntry)) {
+                        // Deleting the meal later deletes this entry too.
+                        PowerPackBridge.linkFPUEntry(primary: storedCarbEntry, fpu: storedFPUEntry)
+                    } else {
+                        log.error("BolusPro: failed to save the fat/protein carb entry")
+                    }
+                }
+                if let meal = foodFinderMeal {
+                    PowerPackBridge.mealSaved(meal, carbEntry: storedCarbEntry)
+                }
             } else {
                 self.presentAlert(.carbEntryPersistenceFailure)
                 return false

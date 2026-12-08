@@ -9,6 +9,7 @@
 import SwiftUI
 import LoopKit
 import Combine
+import BolusPro
 import LoopCore
 import os.log
 
@@ -148,6 +149,39 @@ final class CarbEntryViewModel: ObservableObject {
     var originalCarbEntry: StoredCarbEntry? = nil
     private let newEntrySyncIdentifier = UUID().uuidString
 
+    // MARK: - BolusPro
+    /// Opt-in, per-meal fat/protein input. Off by default.
+    let bolusPro = BolusProEntryState()
+
+    /// Fixed for the life of this screen, so a retried save of the delayed entry stores it once.
+    private let bolusProFPUEntrySyncIdentifier = UUID().uuidString
+
+    /// The recommendation card for the amount and time currently on the screen. Carbs and times only.
+    var bolusProCard: BolusProSplitCardModel? {
+        guard originalCarbEntry == nil else { return nil }
+        let grams = LoopQuantity(unit: preferredCarbUnit, doubleValue: carbsQuantity ?? 0).doubleValue(for: .gram)
+        return bolusPro.splitCard(directCarbsGrams: grams, mealStart: time, maxAbsorptionTime: maxAbsorptionTime)
+    }
+
+    /// Delayed carbohydrate entry for the fat/protein of this meal. Never written to Apple Health.
+    private func makeBolusProFPUEntry() -> NewCarbEntry? {
+        guard originalCarbEntry == nil,
+              let plan = bolusPro.entryPlan(mealStart: time, maxAbsorptionTime: maxAbsorptionTime) else { return nil }
+        return NewCarbEntry(
+            date: date,
+            syncIdentifier: bolusProFPUEntrySyncIdentifier,
+            quantity: LoopQuantity(unit: .gram, doubleValue: plan.grams),
+            startDate: plan.startDate,
+            foodType: plan.foodType,
+            absorptionTime: plan.absorptionTime,
+            savesToHealthKit: false
+        )
+    }
+
+    /// Set by PowerPackBridge when the screen was pre-filled from a FoodFinder analysis. Written to Apple Health
+    /// only after the user confirms (see PowerPackBridge.mealSaved).
+    var foodFinderMeal: PowerPackBridge.FoodFinderMeal?
+
     private var carbEntryChange: CarbEntryChange? {
         if let quantity = carbsQuantity, quantity != 0 {
             let favoriteFoodID = selectedFavoriteFoodIndex == -1 ? nil : favoriteFoods[selectedFavoriteFoodIndex].id
@@ -238,6 +272,10 @@ final class CarbEntryViewModel: ObservableObject {
         
         viewModel.analyticsServicesManager = analyticsServicesManager
         viewModel.deliveryDelegate = deliveryDelegate
+        viewModel.bolusProSecondaryEntry = makeBolusProFPUEntry()
+        viewModel.foodFinderMeal = originalCarbEntry == nil
+            ? PowerPackBridge.confirmedMeal(foodFinderMeal, bolusPro: bolusPro)
+            : nil
         bolusViewModel = viewModel
         
         analyticsServicesManager?.didDisplayBolusScreen()
