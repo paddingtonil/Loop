@@ -333,6 +333,9 @@ final class LoopDataManager: ObservableObject {
         if UserDefaults.standard.slowRetrospectiveCorrectionEnabled {
             experiments.insert(.slowRetrospectiveCorrection)
         }
+        if UserDefaults.standard.negativeIOBClampEnabled {
+            experiments.insert(.negativeIOBClamp)
+        }
         return experiments
     }
 

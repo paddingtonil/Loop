@@ -333,6 +333,8 @@ extension ExperimentOption {
             return NSLocalizedString("Integral Retrospective Correction", comment: "Title of integral retrospective correction experiment")
         case .slowRetrospectiveCorrection:
             return NSLocalizedString("Slow Retrospective Correction", comment: "Title of slow retrospective correction experiment")
+        case .negativeIOBClamp:
+            return NSLocalizedString("Negative IOB Clamp", comment: "Title of negative IOB clamp experiment")
         }
     }
 }

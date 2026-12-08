@@ -43,6 +43,7 @@ public struct ExperimentsSettingsView: View {
     @AppStorage(UserDefaults.Key.IntegralRetrospectiveCorrectionEnabled.rawValue) private var isIntegralRetrospectiveCorrectionEnabled = false
     @AppStorage(UserDefaults.Key.GuardAndRunwayEnabled.rawValue) private var isGuardAndRunwayEnabled = false
     @AppStorage(UserDefaults.Key.SlowRetrospectiveCorrectionEnabled.rawValue) private var isSlowRetrospectiveCorrectionEnabled = false
+    @AppStorage(UserDefaults.Key.NegativeIOBClampEnabled.rawValue) private var isNegativeIOBClampEnabled = false
     var automaticDosingStrategy: AutomaticDosingStrategy
 
     public var body: some View {
@@ -82,6 +83,11 @@ public struct ExperimentsSettingsView: View {
                         name: NSLocalizedString("Integral Retrospective Correction", comment: "Title of integral retrospective correction experiment"),
                         enabled: isIntegralRetrospectiveCorrectionEnabled)
                 }
+                NavigationLink(destination: NegativeIOBClampSelectionView(isNegativeIOBClampEnabled: $isNegativeIOBClampEnabled)) {
+                    ExperimentRow(
+                        name: NSLocalizedString("Negative IOB Clamp", comment: "Title of negative IOB clamp experiment"),
+                        enabled: isNegativeIOBClampEnabled)
+                }
                 Text(NSLocalizedString("About 2 weeks with the same setup is a good amount of time to see a change in outcomes such as time in range and lows. Over just a few days, ordinary day-to-day variation can hide or exaggerate the effect.", comment: "Suggested length of time to try an algorithm experiment setup."))
                     .font(.footnote)
                     .foregroundColor(.secondary)
@@ -94,6 +100,30 @@ public struct ExperimentsSettingsView: View {
     }
 }
 
+public struct NegativeIOBClampSelectionView: View {
+    @Binding var isNegativeIOBClampEnabled: Bool
+
+    public var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Text(NSLocalizedString("Negative IOB Clamp", comment: "Title for negative IOB clamp experiment description"))
+                    .font(.headline)
+                    .padding(.bottom, 20)
+
+                Divider()
+
+                Text(NSLocalizedString("Active insulin (IOB) goes negative when Loop has delivered less than your scheduled basal, for example after a suspension or low temp basals.\n\nWithout this experiment, Loop forecasts that missing insulin as a future rise in glucose, and may give more insulin to cover it. With it, while IOB is negative, the forecast does not let the insulin effect add a rise beyond the current point, and negative IOB does not add room under your maximum active insulin limit.\n\nThe result is less insulin, or the same, never more. It has no effect while IOB is zero or positive.", comment: "Description of Negative IOB Clamp experiment."))
+                    .foregroundColor(.secondary)
+                Divider()
+
+                Toggle(NSLocalizedString("Enable Negative IOB Clamp", comment: "Title for Negative IOB Clamp toggle"), isOn: $isNegativeIOBClampEnabled)
+                    .padding(.top, 20)
+            }
+            .padding()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
 
 extension UserDefaults {
     fileprivate enum Key: String {
@@ -101,6 +131,7 @@ extension UserDefaults {
         case IntegralRetrospectiveCorrectionEnabled = "com.loopkit.algorithmExperiments.integralRetrospectiveCorrectionEnabled"
         case GuardAndRunwayEnabled = "com.loopkit.algorithmExperiments.guardAndRunwayEnabled"
         case SlowRetrospectiveCorrectionEnabled = "com.loopkit.algorithmExperiments.slowRetrospectiveCorrectionEnabled"
+        case NegativeIOBClampEnabled = "com.loopkit.algorithmExperiments.negativeIOBClampEnabled"
     }
 
     var glucoseBasedApplicationFactorEnabled: Bool {
@@ -118,6 +149,15 @@ extension UserDefaults {
         }
         set {
             set(newValue, forKey: Key.IntegralRetrospectiveCorrectionEnabled.rawValue)
+        }
+    }
+
+    var negativeIOBClampEnabled: Bool {
+        get {
+            bool(forKey: Key.NegativeIOBClampEnabled.rawValue) as Bool
+        }
+        set {
+            set(newValue, forKey: Key.NegativeIOBClampEnabled.rawValue)
         }
     }
 
