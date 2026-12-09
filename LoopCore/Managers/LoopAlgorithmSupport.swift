@@ -231,6 +231,7 @@ public extension StoredDataAlgorithmInput {
         settingsProvider: SettingsProvider,
         overrideHistory: TemporaryScheduleOverrideHistory,
         activeOverride: TemporaryScheduleOverride?,
+        plannedOverrides: [TemporaryScheduleOverride] = [],
         pumpInsulinType: InsulinType?,
         insulinModel insulinModelForType: (InsulinType?) -> LoopKit.InsulinModel,
         experiments: Set<ExperimentOption>,
@@ -395,32 +396,28 @@ public extension StoredDataAlgorithmInput {
             throw LoopError.configurationError(.suspendThreshold)
         }
 
-        // If we have an active override, and it's not a preMeal override that should be disabled,
-        // or ended for other reasons (like comparing effects without preset), then override the
-        // target for the entire forecast.
+        // DIY: build the correction range timeline from the scheduled ranges with every override in
+        // the forecast window laid over the part of it that the override covers: an active override
+        // from now until its end, and a future (scheduled) override from its start until its end.
+        // The override's range is cut at its end, so the forecast past it is corrected to the
+        // scheduled range again. A preset presumed ending now (pre-meal at bolus time, or effects
+        // compared without the preset) has had its end set to baseTime above, so it adds nothing.
+        // A scheduled preset that will start on its own is laid over from its start, and it ends
+        // any preset active at that time, as starting it does.
+        target = try await settingsProvider.getTargetRangeHistory(startDate: baseTime, endDate: forecastEndTime)
+        // Planned presets (auto-started scheduled presets) add only their correction ranges.
+        let targetOverrides = (presumePresetEndingNow
+            ? overrides.filter { !$0.isActive(at: baseTime) }
+            : overrides) + plannedOverrides
+        target = targetOverrides.applyingCorrectionRanges(over: target, from: baseTime)
+
+        // The very-high-insulin-needs suspend threshold floor is one value for the whole run, so it
+        // follows only the preset in effect now, as before.
         if let activeOverride,
-           !presumePresetEndingNow
+           !presumePresetEndingNow,
+           activeOverride.veryHighInsulinNeeds
         {
-            guard let schedule = settingsProvider.settings.glucoseTargetRangeSchedule else
-            {
-                throw LoopError.configurationError(.glucoseTargetRangeSchedule)
-            }
-            let scheduledRange = schedule.quantityRange(at: baseTime)
-            let overriddenTargetRange = activeOverride.effectiveCorrectionRangeDuring(scheduledRange: scheduledRange)
-            target = [
-                LoopKit.AbsoluteScheduleValue(
-                    startDate: baseTime,
-                    endDate: forecastEndTime,
-                    value: overriddenTargetRange
-                )
-            ]
-
-            if activeOverride.veryHighInsulinNeeds {
-                suspendThreshold = max(TemporaryScheduleOverride.highInsulinNeedsMitigationCorrectionRangeLimit, suspendThreshold)
-            }
-
-        } else {
-            target = try await settingsProvider.getTargetRangeHistory(startDate: baseTime, endDate: forecastEndTime)
+            suspendThreshold = max(TemporaryScheduleOverride.highInsulinNeedsMitigationCorrectionRangeLimit, suspendThreshold)
         }
 
         guard !target.isEmpty else {
@@ -536,5 +533,60 @@ public extension StoredDataAlgorithmInput {
         guard loopBaseTime.timeIntervalSince(lastAddedPumpData) <= LoopCoreConstants.inputDataRecencyInterval else {
             throw LoopError.pumpDataTooOld(date: lastAddedPumpData)
         }
+    }
+}
+
+public extension Array where Element == TemporaryScheduleOverride {
+    /// DIY: lays each override's correction range over the part of `timeline` it covers, from the later
+    /// of its start and `date` until its actual end (an early end or a deletion included). Overrides that
+    /// have ended by `date` change nothing. Each overridden segment takes
+    /// `effectiveCorrectionRangeDuring(scheduledRange:)` of the scheduled range it replaces, so a preset
+    /// with no target range but very high insulin needs raises that segment's range to the mitigation
+    /// limit. An override ends where the next one starts, since starting a preset ends the one before it.
+    func applyingCorrectionRanges(
+        over timeline: [LoopKit.AbsoluteScheduleValue<ClosedRange<LoopQuantity>>],
+        from date: Date
+    ) -> [LoopKit.AbsoluteScheduleValue<ClosedRange<LoopQuantity>>] {
+        var result = timeline
+
+        // Deleted overrides (actual end at their start) and ones over by `date` take no part.
+        let overrides = self
+            .filter { $0.actualEndDate > $0.startDate && $0.actualEndDate > date }
+            .sorted(by: { $0.startDate < $1.startDate })
+
+        for (index, override) in overrides.enumerated() {
+            guard override.settings.targetRange != nil || override.veryHighInsulinNeeds else {
+                continue
+            }
+            let overrideStart = Swift.max(override.startDate, date)
+            // Starting a preset ends the one before it, so an override also ends where the next begins.
+            var overrideEnd = override.actualEndDate
+            if index + 1 < overrides.count {
+                overrideEnd = Swift.min(overrideEnd, overrides[index + 1].startDate)
+            }
+            guard overrideEnd > overrideStart else {
+                continue
+            }
+
+            var applied: [LoopKit.AbsoluteScheduleValue<ClosedRange<LoopQuantity>>] = []
+            for entry in result {
+                func append(_ start: Date, _ end: Date, _ value: ClosedRange<LoopQuantity>) {
+                    if end > start {
+                        applied.append(LoopKit.AbsoluteScheduleValue(startDate: start, endDate: end, value: value))
+                    }
+                }
+                // Before the override
+                append(entry.startDate, Swift.min(entry.endDate, overrideStart), entry.value)
+                // Covered by the override
+                append(Swift.max(entry.startDate, overrideStart),
+                       Swift.min(entry.endDate, overrideEnd),
+                       override.effectiveCorrectionRangeDuring(scheduledRange: entry.value))
+                // After the override
+                append(Swift.max(entry.startDate, overrideEnd), entry.endDate, entry.value)
+            }
+            result = applied
+        }
+
+        return result
     }
 }

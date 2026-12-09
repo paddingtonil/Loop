@@ -117,6 +117,9 @@ public protocol LoopCycleHost: AnyObject {
     var overrideHistory: TemporaryScheduleOverrideHistory { get }
     /// The override in effect now, if any.
     var activeOverride: TemporaryScheduleOverride? { get }
+    /// DIY: presets that will start on their own (auto-started scheduled presets), as overrides
+    /// starting after `date` and before `endDate`. Only their correction ranges enter the forecast.
+    func plannedOverrides(after date: Date, before endDate: Date) -> [TemporaryScheduleOverride]
 
     var enabledAlgorithmExperiments: Set<ExperimentOption> { get }
     /// Guard + runway's volatility baseline; asked only while that experiment is enabled.
@@ -135,6 +138,10 @@ public protocol LoopCycleHost: AnyObject {
 
     /// The device's battery, for the dosing decisions it stores.
     var controllerStatus: StoredDosingDecision.ControllerStatus { get }
+}
+
+public extension LoopCycleHost {
+    func plannedOverrides(after date: Date, before endDate: Date) -> [TemporaryScheduleOverride] { [] }
 }
 
 public final class LoopCycle {
@@ -209,6 +216,9 @@ public final class LoopCycle {
             settingsProvider: settingsProvider,
             overrideHistory: host.overrideHistory,
             activeOverride: host.activeOverride,
+            plannedOverrides: host.plannedOverrides(
+                after: baseTime ?? now,
+                before: (baseTime ?? now).addingTimeInterval(InsulinMath.defaultInsulinActivityDuration + GlucoseMath.defaultDelta)),
             pumpInsulinType: host.deliveryDelegate?.pumpInsulinType,
             insulinModel: host.insulinModel(for:),
             experiments: experiments,

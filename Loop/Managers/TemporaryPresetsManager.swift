@@ -460,6 +460,11 @@ class TemporaryPresetsManager {
             let nextScheduledPresetReminderIdentifier = Alert.Identifier(managerIdentifier: managerIdentifier, alertIdentifier: preset.id)
             await alertIssuer?.retractAlert(identifier: nextScheduledPresetReminderIdentifier)
 
+            // DIY: auto-started scheduled presets need no reminder; startDueScheduledPresets starts them.
+            guard !userDefaults.autoStartsScheduledPresets else {
+                return
+            }
+
             let nextScheduledTime = preset.nextScheduledStartAfter(now)!
 
             let formatter = DateFormatter()
@@ -505,6 +510,91 @@ class TemporaryPresetsManager {
         }
     }
 
+}
+
+// MARK: - DIY: auto-started scheduled presets
+
+extension TemporaryPresetsManager {
+    /// How late a loop cycle may still start a scheduled preset. Cycles run about every 5 minutes;
+    /// an occurrence missed by more than this (phone off, no CGM data) is skipped, not started late.
+    static let scheduledPresetStartGrace: TimeInterval = .minutes(15)
+
+    /// The presets that can be scheduled, as the reminder chooses them.
+    private var schedulablePresets: [TemporaryPreset] {
+        settingsProvider.settings.overridePresets.filter { showsActivityPresets || ActivityPreset(preset: $0) == nil }
+    }
+
+    /// Scheduled presets that will start on their own after `date` and before `endDate`, as the
+    /// overrides they will become. Empty unless auto-start is on.
+    func plannedScheduledOverrides(after date: Date, before endDate: Date) -> [TemporaryScheduleOverride] {
+        guard userDefaults.autoStartsScheduledPresets else {
+            return []
+        }
+        var planned: [TemporaryScheduleOverride] = []
+        for preset in schedulablePresets {
+            var after = date
+            // A preset repeats at most daily, so a forecast window holds at most one or two occurrences.
+            while let start = preset.nextScheduledStartAfter(after), start < endDate {
+                planned.append(preset.createOverride(enactTrigger: .local, beginningAt: start))
+                after = start.addingTimeInterval(1)
+            }
+        }
+        return planned
+    }
+
+    /// Starts each scheduled preset whose start time has come, once per occurrence, without asking.
+    /// An occurrence that was started is not started again, so a preset the user ends stays ended.
+    func startDueScheduledPresets() async {
+        guard userDefaults.autoStartsScheduledPresets else {
+            return
+        }
+        let now = now
+        var started = userDefaults.autoStartedScheduledPresetOccurrences
+        var didStart = false
+
+        for preset in schedulablePresets {
+            guard let occurrence = preset.nextScheduledStartAfter(now.addingTimeInterval(-Self.scheduledPresetStartGrace)),
+                  occurrence <= now,
+                  started[preset.id] != occurrence.timeIntervalSinceReferenceDate
+            else {
+                continue
+            }
+            started[preset.id] = occurrence.timeIntervalSinceReferenceDate
+            userDefaults.autoStartedScheduledPresetOccurrences = started
+
+            log.default("Auto-starting scheduled preset %{public}@ due at %{public}@", preset.name, String(describing: occurrence))
+            // Starting it ends any active preset, as the reminder's "Yes, Start Now" does.
+            scheduleOverride = preset.createOverride(enactTrigger: .local, beginningAt: now)
+            didStart = true
+
+            await alertIssuer?.retractAlert(identifier: Alert.Identifier(managerIdentifier: managerIdentifier, alertIdentifier: preset.id))
+        }
+        if didStart {
+            await scheduleNextPresetReminder()
+        }
+    }
+}
+
+extension UserDefaults {
+    private enum AutoStartScheduledPresetsKey: String {
+        case enabled = "com.loopkit.Loop.autoStartScheduledPresets"
+        case startedOccurrences = "com.loopkit.Loop.autoStartedScheduledPresetOccurrences"
+    }
+
+    static let autoStartScheduledPresetsKey = AutoStartScheduledPresetsKey.enabled.rawValue
+
+    /// DIY: scheduled presets start on their own at their time, and their correction range enters the
+    /// forecast before then. Off: the stock reminder asks before starting.
+    var autoStartsScheduledPresets: Bool {
+        get { bool(forKey: AutoStartScheduledPresetsKey.enabled.rawValue) }
+        set { set(newValue, forKey: AutoStartScheduledPresetsKey.enabled.rawValue) }
+    }
+
+    /// Preset id → the occurrence (seconds since the reference date) last auto-started.
+    var autoStartedScheduledPresetOccurrences: [String: Double] {
+        get { dictionary(forKey: AutoStartScheduledPresetsKey.startedOccurrences.rawValue) as? [String: Double] ?? [:] }
+        set { set(newValue, forKey: AutoStartScheduledPresetsKey.startedOccurrences.rawValue) }
+    }
 }
 
 extension TemporaryPresetsManager {
