@@ -542,6 +542,16 @@ extension TemporaryPresetsManager {
         return planned
     }
 
+    /// The preset the glucose chart draws: the schedule override until it finishes, or else the first
+    /// auto-started scheduled preset due within the forecast (6h10m).
+    var chartScheduleOverride: TemporaryScheduleOverride? {
+        if let scheduleOverride, !scheduleOverride.hasFinished(relativeTo: now) {
+            return scheduleOverride
+        }
+        let forecastEnd = now.addingTimeInterval(.hours(6) + .minutes(10)) // InsulinMath.defaultInsulinActivityDuration
+        return plannedScheduledOverrides(after: now, before: forecastEnd).min(by: { $0.startDate < $1.startDate })
+    }
+
     /// Starts each scheduled preset whose start time has come, once per occurrence, without asking.
     /// An occurrence that was started is not started again, so a preset the user ends stays ended.
     func startDueScheduledPresets() async {
