@@ -628,10 +628,12 @@ final class StatusTableViewController: LoopChartsTableViewController {
         if currentContext.contains(.targets) {
             self.statusCharts.targetGlucoseSchedule = settingsManager.settings.glucoseTargetRangeSchedule
             self.statusCharts.preMealOverride = temporaryPresetsManager.preMealOverride
-            self.statusCharts.scheduleOverride = temporaryPresetsManager.scheduleOverride
         }
-        if self.statusCharts.scheduleOverride?.hasFinished() == true {
-            self.statusCharts.scheduleOverride = nil
+        // DIY: the active preset, or else the next scheduled preset that will start on its own within the
+        // forecast, so the chart shows the range Loop already doses toward.
+        let chartOverride = temporaryPresetsManager.chartScheduleOverride
+        if self.statusCharts.scheduleOverride != chartOverride {
+            self.statusCharts.scheduleOverride = chartOverride
         }
 
         let charts = self.statusCharts

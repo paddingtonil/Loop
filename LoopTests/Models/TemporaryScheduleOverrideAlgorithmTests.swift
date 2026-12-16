@@ -103,6 +103,81 @@ class TemporaryScheduleOverrideAlgorithmTests: XCTestCase {
         XCTAssertEqual(activeInsulin, 0)
         XCTAssertEqual(recommendedRate, 1.727, accuracy: 0.01)
     }
+
+    // MARK: - DIY: correction ranges of active and future presets, cut at their end
+
+    private func mgdl(_ low: Double, _ high: Double) -> ClosedRange<LoopQuantity> {
+        LoopQuantity(unit: .milligramsPerDeciliter, doubleValue: low)...LoopQuantity(unit: .milligramsPerDeciliter, doubleValue: high)
+    }
+
+    private func preset(_ range: ClosedRange<LoopQuantity>, start: Date, hours: Double) -> TemporaryScheduleOverride {
+        TemporaryScheduleOverride(
+            context: .custom,
+            settings: .init(targetRange: range),
+            startDate: start,
+            duration: .finite(.hours(hours)),
+            enactTrigger: .local,
+            syncIdentifier: UUID()
+        )
+    }
+
+    private func scheduled(from start: Date) -> [LoopKit.AbsoluteScheduleValue<ClosedRange<LoopQuantity>>] {
+        [LoopKit.AbsoluteScheduleValue(startDate: start, endDate: start.addingTimeInterval(.hours(6.25)), value: mgdl(100, 110))]
+    }
+
+    func testFuturePresetAppliesFromItsStartUntilItsEnd() {
+        let now = date(at: "00:00")
+        let overrides = [preset(mgdl(120, 180), start: date(at: "04:00"), hours: 1)]
+
+        let target = overrides.applyingCorrectionRanges(over: scheduled(from: now), from: now)
+
+        XCTAssertEqual(target.count, 3)
+        XCTAssertEqual(target[0].startDate, now)
+        XCTAssertEqual(target[0].endDate, date(at: "04:00"))
+        XCTAssertEqual(target[0].value, mgdl(100, 110))
+        XCTAssertEqual(target[1].startDate, date(at: "04:00"))
+        XCTAssertEqual(target[1].endDate, date(at: "05:00"))
+        XCTAssertEqual(target[1].value, mgdl(120, 180))
+        XCTAssertEqual(target[2].startDate, date(at: "05:00"))
+        XCTAssertEqual(target[2].value, mgdl(100, 110))
+    }
+
+    func testActivePresetIsCutAtItsEnd() {
+        let now = date(at: "00:00")
+        let overrides = [preset(mgdl(140, 160), start: date(at: "23:00").addingTimeInterval(.days(-1)), hours: 2)]
+
+        let target = overrides.applyingCorrectionRanges(over: scheduled(from: now), from: now)
+
+        XCTAssertEqual(target.count, 2)
+        XCTAssertEqual(target[0].startDate, now)
+        XCTAssertEqual(target[0].endDate, date(at: "01:00"))
+        XCTAssertEqual(target[0].value, mgdl(140, 160))
+        XCTAssertEqual(target[1].startDate, date(at: "01:00"))
+        XCTAssertEqual(target[1].value, mgdl(100, 110))
+    }
+
+    func testEndedAndDeletedPresetsChangeNothing() {
+        let now = date(at: "02:00")
+        let ended = preset(mgdl(140, 160), start: date(at: "00:00"), hours: 1)
+        var deleted = preset(mgdl(140, 160), start: date(at: "03:00"), hours: 1)
+        deleted.actualEnd = .deleted
+
+        let timeline = scheduled(from: now)
+        let target = [ended, deleted].applyingCorrectionRanges(over: timeline, from: now)
+
+        XCTAssertEqual(target, timeline)
+    }
+
+    func testPlannedPresetEndsTheActiveOne() {
+        let now = date(at: "00:00")
+        let active = preset(mgdl(140, 160), start: now, hours: 4)
+        let planned = preset(mgdl(120, 130), start: date(at: "02:00"), hours: 1)
+
+        let target = [planned, active].applyingCorrectionRanges(over: scheduled(from: now), from: now)
+
+        XCTAssertEqual(target.map(\.value), [mgdl(140, 160), mgdl(120, 130), mgdl(100, 110)])
+        XCTAssertEqual(target.map(\.startDate), [now, date(at: "02:00"), date(at: "03:00")])
+    }
 }
 
 fileprivate extension AlgorithmInputFixture {

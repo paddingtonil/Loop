@@ -44,6 +44,7 @@ public struct ExperimentsSettingsView: View {
     @AppStorage(UserDefaults.Key.GuardAndRunwayEnabled.rawValue) private var isGuardAndRunwayEnabled = false
     @AppStorage(UserDefaults.Key.SlowRetrospectiveCorrectionEnabled.rawValue) private var isSlowRetrospectiveCorrectionEnabled = false
     @AppStorage(UserDefaults.Key.NegativeIOBClampEnabled.rawValue) private var isNegativeIOBClampEnabled = false
+    @AppStorage(UserDefaults.autoStartScheduledPresetsKey) private var isAutoStartScheduledPresetsEnabled = false
     var automaticDosingStrategy: AutomaticDosingStrategy
 
     public var body: some View {
@@ -88,6 +89,11 @@ public struct ExperimentsSettingsView: View {
                         name: NSLocalizedString("Negative IOB Clamp", comment: "Title of negative IOB clamp experiment"),
                         enabled: isNegativeIOBClampEnabled)
                 }
+                NavigationLink(destination: AutoStartScheduledPresetsSelectionView(isAutoStartScheduledPresetsEnabled: $isAutoStartScheduledPresetsEnabled)) {
+                    ExperimentRow(
+                        name: NSLocalizedString("Auto-Start Scheduled Presets", comment: "Title of auto-start scheduled presets experiment"),
+                        enabled: isAutoStartScheduledPresetsEnabled)
+                }
                 Text(NSLocalizedString("About 2 weeks with the same setup is a good amount of time to see a change in outcomes such as time in range and lows. Over just a few days, ordinary day-to-day variation can hide or exaggerate the effect.", comment: "Suggested length of time to try an algorithm experiment setup."))
                     .font(.footnote)
                     .foregroundColor(.secondary)
@@ -117,6 +123,30 @@ public struct NegativeIOBClampSelectionView: View {
                 Divider()
 
                 Toggle(NSLocalizedString("Enable Negative IOB Clamp", comment: "Title for Negative IOB Clamp toggle"), isOn: $isNegativeIOBClampEnabled)
+                    .padding(.top, 20)
+            }
+            .padding()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+public struct AutoStartScheduledPresetsSelectionView: View {
+    @Binding var isAutoStartScheduledPresetsEnabled: Bool
+
+    public var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Text(NSLocalizedString("Auto-Start Scheduled Presets", comment: "Title for auto-start scheduled presets experiment description"))
+                    .font(.headline)
+                    .padding(.bottom, 20)
+
+                Divider()
+
+                Text(NSLocalizedString("Without this experiment, a preset with a schedule only sends a reminder at its start time, and starts when you tap Yes, Start Now.\n\nWith it, Loop starts a scheduled preset by itself on the first loop after its start time, without asking, ending any active preset. If no loop runs within 15 minutes of the start time, that occurrence is skipped. If you end the preset, it is not started again until its next scheduled time.\n\nBefore the start time, Loop already doses toward the preset's correction range for the forecast points after the start time, up to about 6 hours ahead. The forecast uses the preset's correction range only until the preset's end. Its insulin needs setting takes effect when it starts.", comment: "Description of auto-start scheduled presets experiment."))
+                    .foregroundColor(.secondary)
+                Divider()
+
+                Toggle(NSLocalizedString("Enable Auto-Start Scheduled Presets", comment: "Title for auto-start scheduled presets toggle"), isOn: $isAutoStartScheduledPresetsEnabled)
                     .padding(.top, 20)
             }
             .padding()

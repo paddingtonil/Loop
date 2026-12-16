@@ -778,8 +778,13 @@ class LoopDataManagerTests: XCTestCase {
         temporaryPresetsManager.scheduleOverride = override
 
         input = try await loopDataManager.fetchData(for: now)
-        XCTAssertEqual(input.targetMgdl.count, 1)
-        XCTAssertEqual(input.targetMgdl[0].value, 110...110)
+        // DIY: the preset's range holds from now until its end, then the scheduled range returns.
+        func target(at date: Date) -> ClosedRange<Double>? {
+            input.targetMgdl.last(where: { $0.startDate <= date && date < $0.endDate })?.value
+        }
+        XCTAssertEqual(target(at: now), 110...110)
+        XCTAssertEqual(target(at: override.scheduledEndDate.addingTimeInterval(.minutes(-1))), 110...110)
+        XCTAssertEqual(target(at: override.scheduledEndDate), 90...100)
         XCTAssertEqual(input.suspendThresholdMgdl, 110.0)
 
     }

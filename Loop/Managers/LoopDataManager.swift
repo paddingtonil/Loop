@@ -444,6 +444,9 @@ final class LoopDataManager: ObservableObject {
         logger.debug("Running Loop at %{public}@", String(describing: loopBaseTime))
         NotificationCenter.default.post(name: .LoopRunning, object: self)
 
+        // DIY: start any scheduled preset that is due, before this cycle doses.
+        await temporaryPresetsManager.startDueScheduledPresets()
+
         let outcome = await cycle.run(at: loopBaseTime)
 
         if outcome.enacted {
@@ -567,6 +570,10 @@ extension LoopDataManager: LoopCycleHost {
 
     var activeOverride: TemporaryScheduleOverride? {
         temporaryPresetsManager.activeOverride
+    }
+
+    func plannedOverrides(after date: Date, before endDate: Date) -> [TemporaryScheduleOverride] {
+        temporaryPresetsManager.plannedScheduledOverrides(after: date, before: endDate)
     }
 
     var holdsPump: Bool {
